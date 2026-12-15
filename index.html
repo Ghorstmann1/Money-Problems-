@@ -103,6 +103,14 @@
   .pop { animation:pop .35s; }
   @keyframes pop { 50% { transform:scale(1.18); } }
 
+  .catedit { background:var(--bg); border-radius:12px; padding:1rem; margin:.75rem 0; display:none; }
+  .catedit.open { display:block; }
+  .cerow { display:flex; gap:.4rem; align-items:center; margin:.4rem 0; }
+  .cerow input.em { width:56px; text-align:center; font-size:1.2rem; }
+  .cerow input.nm { flex:1; min-width:100px; }
+  .cerow input.am { width:90px; }
+  .cerow button { padding:.5rem .7rem; }
+  .linkbtn { background:none; border:0; color:var(--green); font-weight:700; padding:.2rem 0; text-decoration:underline; }
   footer { text-align:center; color:var(--muted); padding:1.5rem; font-size:.95rem; }
 </style>
 </head>
@@ -155,7 +163,17 @@
 
       <div class="challenge" id="challenge"></div>
 
-      <h3>Quick skips: tap when you say no</h3>
+      <h3 style="display:flex;justify-content:space-between;align-items:center">Quick skips: tap when you say no <button class="linkbtn" id="editCatsBtn">⚙️ Edit my categories</button></h3>
+      <div class="catedit" id="catEdit">
+        <b>My categories</b>
+        <p class="muted" style="margin:.2rem 0 .5rem">Remove what you don't spend on, add what you do. The $ is how much one quick skip saves.</p>
+        <div id="ceRows"></div>
+        <div class="row">
+          <button class="ghost" id="ceAdd">+ Add category</button>
+          <button class="go" id="ceSave">Save</button>
+          <button class="linkbtn" id="ceDefaults">Restore defaults</button>
+        </div>
+      </div>
       <div class="skips" id="quick"></div>
 
       <div class="row">
@@ -240,21 +258,15 @@
 
 <script>
 const KEY = 'skipit-v2';
-const CATS = {
-  'Eating out':      { e:'🍔' },
-  'Sports betting':  { e:'🏈' },
-  'Online shopping': { e:'🛒' },
-  'Coffee & snacks': { e:'☕' },
-  'Other':           { e:'💰' }
-};
-const QUICK = [
-  { cat:'Eating out', amt:15, label:'Skipped takeout' },
-  { cat:'Eating out', amt:25, label:'No DoorDash' },
-  { cat:'Sports betting', amt:20, label:'Skipped a bet' },
-  { cat:'Sports betting', amt:50, label:'Skipped a parlay' },
-  { cat:'Online shopping', amt:30, label:'Emptied my cart' },
-  { cat:'Coffee & snacks', amt:6, label:'Skipped coffee' }
+const DEFAULT_CATS = [
+  { n:'Eating out', e:'🍔', amt:15 },
+  { n:'Sports betting', e:'🏈', amt:20 },
+  { n:'Online shopping', e:'🛒', amt:30 },
+  { n:'Coffee & snacks', e:'☕', amt:6 }
 ];
+const cats = p => (p||P()).cats;
+const hasCat = (p,n) => cats(p).some(c=>c.n===n);
+const emojiFor = (p,n) => { const c=cats(p).find(c=>c.n===n); return c ? c.e : '💰'; };
 const LEVELS = ['Impulse Buyer','Window Shopper','Dining Hall Regular','Coupon Clipper','Budget Boss','Savings Shark','Money Monk','Wallet Legend'];
 const STEP = 50; // $ per level
 const EQUIVS = [
@@ -279,19 +291,20 @@ const BADGES = [
   { id:'d250', e:'🏦', n:'Quarter K', d:'Save $250', t:p=>tot(p)>=250 },
   { id:'st3', e:'🔥', n:'On Fire', d:'3-day streak', t:p=>streak(p)>=3 },
   { id:'st7', e:'⚡', n:'Week Warrior', d:'7-day streak', t:p=>streak(p)>=7 },
-  { id:'bet', e:'🛡️', n:'Bet Blocker', d:'Skip 3 bets', t:p=>catCount(p,'Sports betting')>=3 },
-  { id:'chef', e:'👨‍🍳', n:'Dining Hall Hero', d:'Skip eating out 5 times', t:p=>catCount(p,'Eating out')>=5 },
-  { id:'cart', e:'🧺', n:'Cart Closer', d:'Skip 5 online orders', t:p=>catCount(p,'Online shopping')>=5 },
+  { id:'bet', cat:'Sports betting', e:'🛡️', n:'Bet Blocker', d:'Skip 3 bets', t:p=>catCount(p,'Sports betting')>=3 },
+  { id:'chef', cat:'Eating out', e:'👨‍🍳', n:'Dining Hall Hero', d:'Skip eating out 5 times', t:p=>catCount(p,'Eating out')>=5 },
+  { id:'cart', cat:'Online shopping', e:'🧺', n:'Cart Closer', d:'Skip 5 online orders', t:p=>catCount(p,'Online shopping')>=5 },
   { id:'goal', e:'🎯', n:'Goal Getter', d:'Reach your savings goal', t:p=>p.goalAmt>0 && tot(p)>=p.goalAmt },
   { id:'m15', e:'📉', n:'15% Club', d:'Hit a 15% monthly drop', t:p=>monthRows(p).some(r=>r.hit) },
   { id:'treat', e:'🎁', n:'Treat Yourself', d:'3 months in a row at 15%', t:p=>hitRun(p)>=3 },
   { id:'chal', e:'✅', n:'Challenger', d:'Finish 3 daily challenges', t:p=>(p.chals||[]).length>=3 }
 ];
 
-function blank(name){ return { name, skips:[], goalName:'', goalAmt:0, months:{}, treat:'', chals:[], badges:[] }; }
+function blank(name){ return { name, cats:JSON.parse(JSON.stringify(DEFAULT_CATS)), skips:[], goalName:'', goalAmt:0, months:{}, treat:'', chals:[], badges:[] }; }
 let S = { active:0, players:[blank('Grayson'), blank('Girlfriend')] };
 
-function load(){ try{ const s=localStorage.getItem(KEY); if(s) S=JSON.parse(s); }catch(e){} }
+function load(){ try{ const s=localStorage.getItem(KEY); if(s) S=JSON.parse(s); }catch(e){}
+  S.players.forEach(p=>{ if(!Array.isArray(p.cats)) p.cats=JSON.parse(JSON.stringify(DEFAULT_CATS)); }); }
 function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
 const P = () => S.players[S.active];
 const $ = id => document.getElementById(id);
@@ -323,7 +336,7 @@ function isNextMonth(a,b){ const [y1,m1]=a.split('-').map(Number),[y2,m2]=b.spli
 function hitRun(p){ let best=0,run=0; monthRows(p).forEach(r=>{ if(r.hit){run++;best=Math.max(best,run);} else if(r.change!=null) run=0; }); return best; }
 function curRun(p){ const rows=monthRows(p); let run=0; for(let i=rows.length-1;i>=0;i--){ if(rows[i].hit) run++; else break; } return run; }
 
-function todayChallenge(){ const d=new Date(); const i=(d.getFullYear()*372+d.getMonth()*31+d.getDate())%CHALLENGES.length; return CHALLENGES[i]; }
+function todayChallenge(){ const list=CHALLENGES.filter(c=>c.cat===null||hasCat(P(),c.cat)); const d=new Date(); const i=(d.getFullYear()*372+d.getMonth()*31+d.getDate())%list.length; return list[i]; }
 
 /* ---------- UI helpers ---------- */
 function toast(t){ const el=$('toast'); el.textContent=t; el.classList.add('show'); clearTimeout(el._t); el._t=setTimeout(()=>el.classList.remove('show'),2600); }
@@ -349,7 +362,7 @@ function skip(cat, amt){
   if(!(p.chals||[]).includes(tk) && (ch.cat===null || ch.cat===cat)){ p.chals=p.chals||[]; p.chals.push(tk); toast('✅ Daily challenge complete!'); }
   save();
   const lines=['Nice skip! 💪','Future you says thanks.','Streak protected 🔥','That money stays home.','W. 🏆','Wallet: 1, Temptation: 0'];
-  $('msg').textContent = CATS[cat].e+' +'+money(amt)+' · '+lines[Math.floor(Math.random()*lines.length)];
+  $('msg').textContent = emojiFor(p,cat)+' +'+money(amt)+' · '+lines[Math.floor(Math.random()*lines.length)];
   const afterLvl=Math.floor(tot(p)/STEP);
   if(afterLvl>beforeLvl){ confetti(60); toast('⬆️ Level up! You\'re now a '+LEVELS[Math.min(afterLvl,LEVELS.length-1)]); }
   if(!beforeGoal && p.goalAmt>0 && tot(p)>=p.goalAmt){ confetti(140); toast('🎯 Goal reached: '+(p.goalName||'your goal')+'!'); }
@@ -357,7 +370,7 @@ function skip(cat, amt){
 }
 function checkBadges(){
   const p=P(); p.badges=p.badges||[];
-  BADGES.forEach(b=>{ if(!p.badges.includes(b.id) && b.t(p)){ p.badges.push(b.id); setTimeout(()=>toast('🏅 Badge unlocked: '+b.n),900); } });
+  BADGES.forEach(b=>{ if(b.cat && !hasCat(p,b.cat)) return; if(!p.badges.includes(b.id) && b.t(p)){ p.badges.push(b.id); setTimeout(()=>toast('🏅 Badge unlocked: '+b.n),900); } });
   save();
 }
 
@@ -367,7 +380,7 @@ function renderPlayers(){
   S.players.forEach((pl,i)=>{
     const b=document.createElement('button'); b.className='pbtn'+(i===S.active?' on':'');
     b.textContent=(i===0?'🧢 ':'💁 ')+pl.name;
-    b.onclick=()=>{ S.active=i; save(); render(); };
+    b.onclick=()=>{ S.active=i; $('catEdit').classList.remove('open'); save(); render(); };
     box.appendChild(b);
   });
   const r=document.createElement('button'); r.className='rename'; r.textContent='Rename';
@@ -403,9 +416,10 @@ function renderSkip(){
 
   const byCat={}; p.skips.forEach(s=>byCat[s.cat]=(byCat[s.cat]||0)+s.amt);
   const max=Math.max(1,...Object.values(byCat));
-  $('cats').innerHTML = Object.keys(CATS).map(c=>{
+  const names=[...new Set([...cats(p).map(c=>c.n), ...Object.keys(byCat)])];
+  $('cats').innerHTML = names.map(c=>{
     const v=byCat[c]||0;
-    return '<div class="crow"><span class="cname">'+CATS[c].e+' '+c+'</span><div class="cbar"><div class="cfill" style="width:'+(v/max*100)+'%"></div></div><span class="camt">'+money(v)+'</span></div>';
+    return '<div class="crow"><span class="cname">'+emojiFor(p,c)+' '+esc(c)+'</span><div class="cbar"><div class="cfill" style="width:'+(v/max*100)+'%"></div></div><span class="camt">'+money(v)+'</span></div>';
   }).join('');
 
   const log=$('log'); log.innerHTML='';
@@ -413,7 +427,7 @@ function renderSkip(){
   p.skips.slice(-12).reverse().forEach(s=>{
     const li=document.createElement('li');
     const d=new Date(s.t);
-    li.innerHTML='<span>'+CATS[s.cat].e+' '+s.cat+' <span class="muted">· '+d.toLocaleDateString()+' '+d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})+'</span></span><b style="color:var(--green)">+'+money(s.amt)+'</b>';
+    li.innerHTML='<span>'+emojiFor(p,s.cat)+' '+esc(s.cat)+' <span class="muted">· '+d.toLocaleDateString()+' '+d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})+'</span></span><b style="color:var(--green)">+'+money(s.amt)+'</b>';
     log.appendChild(li);
   });
 }
@@ -446,11 +460,29 @@ function renderVs(){
   $('combined').innerHTML='🤝 Together you\'ve saved <b>'+money(ta+tb)+'</b> across <b>'+(a.skips.length+b.skips.length)+'</b> skipped purchases.';
 }
 function renderBadges(){
-  const p=P(), got=p.badges||[];
-  $('badgeCount').textContent=p.name+' has '+got.length+' of '+BADGES.length+' badges.';
-  $('badgeGrid').innerHTML=BADGES.map(b=>'<div class="bdg'+(got.includes(b.id)?' got':'')+'"><div class="e">'+b.e+'</div><b>'+b.n+'</b><small>'+b.d+'</small></div>').join('');
+  const p=P(), got=p.badges||[], list=BADGES.filter(b=>!b.cat||hasCat(p,b.cat));
+  $('badgeCount').textContent=p.name+' has '+list.filter(b=>got.includes(b.id)).length+' of '+list.length+' badges.';
+  $('badgeGrid').innerHTML=list.map(b=>'<div class="bdg'+(got.includes(b.id)?' got':'')+'"><div class="e">'+b.e+'</div><b>'+b.n+'</b><small>'+b.d+'</small></div>').join('');
 }
-function render(){ renderPlayers(); renderSkip(); renderMonth(); renderVs(); renderBadges(); }
+function renderQuick(){
+  const p=P();
+  $('quick').innerHTML = cats(p).length ? cats(p).map((c,i)=>'<button class="skipbtn" data-i="'+i+'"><span class="e">'+esc(c.e)+'</span>Skipped '+esc(c.n.toLowerCase())+'<small>+'+money(c.amt)+'</small></button>').join('') : '<p class="muted">No categories yet. Tap ⚙️ Edit my categories to add some.</p>';
+  $('quick').querySelectorAll('button').forEach(b=>b.onclick=()=>{ const c=cats(p)[b.dataset.i]; skip(c.n,c.amt); });
+  $('cat').innerHTML=[...cats(p).map(c=>c.n),'Other'].map(c=>'<option>'+esc(c)+'</option>').join('');
+}
+let editDraft=null;
+function openEditor(){
+  editDraft=JSON.parse(JSON.stringify(cats(P())));
+  $('catEdit').classList.add('open'); drawEditor();
+}
+function drawEditor(){
+  $('ceRows').innerHTML = editDraft.map((c,i)=>'<div class="cerow"><input class="em" data-i="'+i+'" data-f="e" value="'+esc(c.e)+'" maxlength="4"><input class="nm" data-i="'+i+'" data-f="n" value="'+esc(c.n)+'" placeholder="Category name" maxlength="24"><input class="am" data-i="'+i+'" data-f="amt" type="number" min="1" value="'+c.amt+'"><button class="ghost" data-del="'+i+'">✕</button></div>').join('') || '<p class="muted">No categories. Add one below.</p>';
+  $('ceRows').querySelectorAll('input').forEach(inp=>inp.oninput=()=>{ const c=editDraft[inp.dataset.i]; c[inp.dataset.f] = inp.dataset.f==='amt' ? parseFloat(inp.value)||0 : inp.value; });
+  $('ceRows').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{ editDraft.splice(b.dataset.del,1); drawEditor(); });
+}
+function esc(s){ return String(s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])); }
+
+function render(){ renderPlayers(); renderQuick(); renderSkip(); renderMonth(); renderVs(); renderBadges(); }
 
 /* ---------- wire up ---------- */
 function delMonth(k){ delete P().months[k]; save(); render(); }
@@ -459,9 +491,14 @@ document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
   document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));
   document.querySelectorAll('.panel').forEach(x=>x.classList.toggle('on',x.id==='p-'+t.dataset.tab));
 });
-$('quick').innerHTML=QUICK.map((q,i)=>'<button class="skipbtn" data-i="'+i+'"><span class="e">'+CATS[q.cat].e+'</span>'+q.label+'<small>+'+money(q.amt)+'</small></button>').join('');
-$('quick').querySelectorAll('button').forEach(b=>b.onclick=()=>{ const q=QUICK[b.dataset.i]; skip(q.cat,q.amt); });
-$('cat').innerHTML=Object.keys(CATS).map(c=>'<option>'+c+'</option>').join('');
+$('editCatsBtn').onclick=()=>{ if($('catEdit').classList.contains('open')) $('catEdit').classList.remove('open'); else openEditor(); };
+$('ceAdd').onclick=()=>{ editDraft.push({ n:'', e:'💰', amt:10 }); drawEditor(); const n=$('ceRows').querySelectorAll('.nm'); n[n.length-1].focus(); };
+$('ceSave').onclick=()=>{
+  const clean=editDraft.map(c=>({ n:String(c.n).trim().slice(0,24), e:(String(c.e).trim()||'💰'), amt:Math.max(1,Math.round((+c.amt||1)*100)/100) })).filter(c=>c.n && c.n.toLowerCase()!=='other');
+  const seen=new Set(); P().cats=clean.filter(c=>{ const k=c.n.toLowerCase(); if(seen.has(k)) return false; seen.add(k); return true; });
+  save(); $('catEdit').classList.remove('open'); render(); toast('⚙️ Categories saved');
+};
+$('ceDefaults').onclick=()=>{ editDraft=JSON.parse(JSON.stringify(DEFAULT_CATS)); drawEditor(); };
 $('logBtn').onclick=()=>{ const v=parseFloat($('amt').value); if(!v||v<=0){ $('msg').textContent='Enter an amount first.'; return; } skip($('cat').value,v); $('amt').value=''; };
 $('goalBtn').onclick=()=>{ const p=P(); p.goalName=$('goalName').value.trim(); p.goalAmt=parseFloat($('goalAmt').value)||0; save(); checkBadges(); render(); toast('🎯 Goal set!'); };
 $('undoBtn').onclick=()=>{ const p=P(); if(p.skips.pop()){ save(); render(); toast('Last skip removed'); } };
