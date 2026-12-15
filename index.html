@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Skip It — Save Money, Win Streaks</title>
+<style>
+  :root { --green:#16a34a; --dark:#0f172a; --muted:#64748b; --bg:#f8fafc; --card:#ffffff; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--dark); line-height:1.5; }
+  header { background:var(--dark); color:#fff; padding:2.5rem 1.25rem; text-align:center; }
+  header h1 { margin:0; font-size:2.2rem; }
+  header p { margin:.4rem 0 0; color:#cbd5e1; }
+  main { max-width:760px; margin:0 auto; padding:1.5rem 1.25rem 3rem; }
+  section { background:var(--card); border-radius:14px; padding:1.4rem 1.5rem; margin-bottom:1.25rem; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+  h2 { margin-top:0; font-size:1.3rem; }
+  .label { font-weight:700; }
+  .placeholder { color:var(--muted); font-style:italic; }
+  .stats { display:flex; gap:1rem; flex-wrap:wrap; margin:1rem 0; }
+  .stat { flex:1; min-width:140px; background:var(--bg); border-radius:10px; padding:.8rem; text-align:center; }
+  .stat .num { font-size:1.6rem; font-weight:800; color:var(--green); }
+  .stat .cap { font-size:.85rem; color:var(--muted); }
+  .bar { height:22px; background:#e2e8f0; border-radius:999px; overflow:hidden; }
+  .fill { height:100%; width:0; background:var(--green); transition:width .4s; }
+  .row { display:flex; gap:.5rem; flex-wrap:wrap; margin:.75rem 0; }
+  input, select { padding:.6rem; border:1px solid #cbd5e1; border-radius:8px; font-size:1rem; }
+  button { padding:.65rem 1rem; border:0; border-radius:8px; font-size:1rem; font-weight:700; cursor:pointer; }
+  .go { background:var(--green); color:#fff; }
+  .ghost { background:#e2e8f0; color:var(--dark); }
+  .skips { display:flex; gap:.5rem; flex-wrap:wrap; }
+  .skips button { background:#dcfce7; color:#14532d; }
+  ul#log { padding-left:1.1rem; color:var(--muted); font-size:.95rem; max-height:180px; overflow:auto; }
+  #msg { font-weight:700; color:var(--green); min-height:1.5em; }
+  footer { text-align:center; color:var(--muted); padding:1.5rem; font-size:.95rem; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Skip It</h1>
+  <p>Every purchase you skip is a point on the board.</p>
+</header>
+
+<main>
+
+  <!-- PROBLEM: replace the placeholders with your own three lines (no AI). -->
+  <section id="problem">
+    <h2>The Problem</h2>
+    <p><span class="label">The problem:</span> <span class="placeholder">[Write this yourself]</span></p>
+    <p><span class="label">How I found it:</span> <span class="placeholder">[Write this yourself]</span></p>
+    <p><span class="label">What "fixed" looks like:</span> <span class="placeholder">[Write this yourself]</span></p>
+  </section>
+
+  <section id="solution">
+    <h2>The Solution: Skip It Tracker</h2>
+    <p>Didn't order food or skipped that cart? Log it, watch your savings grow, and keep your streak alive.</p>
+
+    <div class="row">
+      <input id="goalName" placeholder="Saving for... (e.g. concert tickets)">
+      <input id="goalAmt" type="number" min="1" placeholder="Goal $">
+      <button class="ghost" onclick="setGoal()">Set goal</button>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="num" id="total">$0</div><div class="cap">Saved</div></div>
+      <div class="stat"><div class="num" id="streak">0</div><div class="cap">Day streak</div></div>
+      <div class="stat"><div class="num" id="count">0</div><div class="cap">Purchases skipped</div></div>
+    </div>
+
+    <p id="goalText" class="placeholder">Set a goal to see your progress.</p>
+    <div class="bar"><div class="fill" id="fill"></div></div>
+
+    <h3>Quick skips</h3>
+    <div class="skips">
+      <button onclick="skip('Eating out', 15)">🍔 Skipped takeout +$15</button>
+      <button onclick="skip('Coffee', 6)">☕ Skipped coffee +$6</button>
+      <button onclick="skip('Online shopping', 30)">🛒 Emptied my cart +$30</button>
+    </div>
+
+    <div class="row">
+      <select id="cat">
+        <option>Eating out</option>
+        <option>Online shopping</option>
+        <option>Other</option>
+      </select>
+      <input id="amt" type="number" min="1" placeholder="Amount $">
+      <button class="go" onclick="customSkip()">Log a skip</button>
+    </div>
+    <p id="msg"></p>
+
+    <h3>Recent skips</h3>
+    <ul id="log"></ul>
+    <button class="ghost" onclick="resetAll()">Reset</button>
+  </section>
+
+  <section id="results">
+    <h2>Did It Work?</h2>
+    <p class="placeholder">[After testing: who used it, what happened, and what you changed based on their feedback.]</p>
+  </section>
+
+</main>
+
+<footer>Built by <strong>Grayson Horstmann</strong> · BMIS 235 · Gonzaga University</footer>
+
+<script>
+  const KEY = 'skipit-v1';
+  let state = { skips: [], goalName: '', goalAmt: 0 };
+
+  function load() {
+    try { const s = localStorage.getItem(KEY); if (s) state = JSON.parse(s); } catch (e) {}
+  }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+  }
+  function dayKey(d) { return new Date(d).toISOString().slice(0, 10); }
+
+  function calcStreak() {
+    const days = new Set(state.skips.map(s => dayKey(s.t)));
+    let streak = 0, d = new Date();
+    if (!days.has(dayKey(d))) d.setDate(d.getDate() - 1); // streak still alive if you logged yesterday
+    while (days.has(dayKey(d))) { streak++; d.setDate(d.getDate() - 1); }
+    return streak;
+  }
+
+  function render() {
+    const total = state.skips.reduce((a, s) => a + s.amt, 0);
+    document.getElementById('total').textContent = '$' + total.toFixed(0);
+    document.getElementById('count').textContent = state.skips.length;
+    document.getElementById('streak').textContent = calcStreak();
+
+    const gt = document.getElementById('goalText');
+    const fill = document.getElementById('fill');
+    if (state.goalAmt > 0) {
+      const pct = Math.min(100, (total / state.goalAmt) * 100);
+      fill.style.width = pct + '%';
+      gt.className = '';
+      gt.textContent = pct >= 100
+        ? '🎉 Goal reached: ' + state.goalName + '!'
+        : '$' + total.toFixed(0) + ' of $' + state.goalAmt + ' toward ' + (state.goalName || 'your goal') + ' (' + pct.toFixed(0) + '%)';
+    } else {
+      fill.style.width = '0';
+    }
+
+    const log = document.getElementById('log');
+    log.innerHTML = '';
+    state.skips.slice(-10).reverse().forEach(s => {
+      const li = document.createElement('li');
+      li.textContent = new Date(s.t).toLocaleDateString() + ' · ' + s.cat + ' · $' + s.amt;
+      log.appendChild(li);
+    });
+  }
+
+  function skip(cat, amt) {
+    state.skips.push({ cat, amt, t: Date.now() });
+    save(); render();
+    const lines = ['Nice skip! 💪', 'Future you says thanks.', 'Streak protected 🔥', 'That money stays home.'];
+    document.getElementById('msg').textContent = lines[Math.floor(Math.random() * lines.length)];
+  }
+  function customSkip() {
+    const amt = parseFloat(document.getElementById('amt').value);
+    if (!amt || amt <= 0) { document.getElementById('msg').textContent = 'Enter an amount first.'; return; }
+    skip(document.getElementById('cat').value, amt);
+    document.getElementById('amt').value = '';
+  }
+  function setGoal() {
+    state.goalName = document.getElementById('goalName').value.trim();
+    state.goalAmt = parseFloat(document.getElementById('goalAmt').value) || 0;
+    save(); render();
+  }
+  function resetAll() {
+    if (!window.confirm || confirm('Clear all skips and your goal?')) {
+      state = { skips: [], goalName: '', goalAmt: 0 }; save(); render();
+    }
+  }
+
+  load(); render();
+</script>
+</body>
+</html>
